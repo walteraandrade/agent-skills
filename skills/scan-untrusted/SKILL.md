@@ -18,6 +18,8 @@ scan-untrusted npm:left-pad                     # npm package, latest version
 scan-untrusted npm:@scope/name@1.2.3            # exact version only, no ranges
 scan-untrusted pypi:requests==2.31.0            # PyPI package (sdist + one wheel)
 scan-untrusted --online <repo|archive|folder>   # also check every dependency on npm, PyPI and osv.dev
+scan-untrusted --large-media ./media.zip        # big media archive (see "Large media archives")
+scan-untrusted --large-media --work-dir /mnt/ssd/tmp ./media.zip   # unpack on another disk
 ```
 
 Exit status: `0` nothing known found, `1` warnings, `2` high-risk, `3` nothing was checked (bad usage or fetch failed).
@@ -57,6 +59,23 @@ Exit status: `0` nothing known found, `1` warnings, `2` high-risk, `3` nothing w
    read-only tool using the absolute path the tool printed. Delete the kept copy when done:
    it lives under `~/.cache/scan-untrusted/`.
 
+## Large media archives
+
+Without a flag, an archive that unpacks to over 2 GiB (or lists over 200000 entries) ends in `STOP`: it is treated as a possible bomb and nothing is scanned. Client media (4K clips, 5 to 10+ GB) always hits that. For those, and only those, add `--large-media` to that one run. Never export it or set it as a default: it relaxes a safety limit.
+
+With `--large-media` the tool:
+- replaces the 2 GiB cap with a disk budget (free space on the work disk minus 2 GiB);
+- refuses an archive whose declared size is over 100x the archive size (bomb; video is near 1:1), when it unpacks to over 256 MiB;
+- stops the extraction and reports `[HIGH]` if more bytes land on disk than the archive declared, or than the budget allows (a lying ZIP64 or overlapping entries);
+- does not read files over 64 MiB. It lists them by content type (`file`, not the extension): `[HIGH]` if the content is text, script or executable, otherwise one `Skipped:` line counting them as not inspected inside;
+- also flags Adobe ExtendScript (`.jsx`).
+
+`--work-dir <dir>` unpacks under `<dir>/scan-untrusted` (mode 700) instead of `~/.cache`, for example on the external SSD. Only the `run.*` folder this run created is deleted. It works with or without `--large-media`.
+
+When the archive came with a receipt (Dropbox, client delivery), compare the `sha256` the tool prints with the receipt and report whether they match.
+
+Do not extract by hand to get around a `STOP` on size: rerun with `--large-media`. A `STOP` from the bomb ratio, the disk budget or the real-bytes cap is a result, not an obstacle.
+
 ## Reading package results
 
 The `[INFO] npm name@version: ...` line is the package's own record: weekly downloads, days since first
@@ -76,4 +95,5 @@ These thresholds are heuristics chosen by the tool's author, not an industry sta
 - Transitive dependencies of an `npm:`/`pypi:` target: only its direct dependencies are looked up.
 - Lockfiles other than `package-lock.json`, and manifests other than `package.json` and `requirements*.txt`.
 - PyPI download counts. Large bundled packages produce benign "long blob" warnings.
+- Media is not inspected inside: with `--large-media`, files over 64 MiB are never read, and for smaller media only names, content types and header-level rules apply. A polyglot file or an exploit aimed at a video parser is not detected. Do not call a media archive "clean" for that reason; say what was checked.
 - ClamAV, YARA, `osv-scanner` and VirusTotal checks only run if those tools are installed.

@@ -8,8 +8,13 @@ readonly MAX_ENTRIES=200000
 readonly MEDIA_SKIP_BYTES=$((64 * 1024 * 1024))
 readonly MAX_RATIO=100
 readonly RATIO_FLOOR_BYTES=$((256 * 1024 * 1024))
-readonly DISK_MARGIN_BYTES=${SCAN_UNTRUSTED_DISK_MARGIN:-$((2 * 1024 * 1024 * 1024))}
-readonly REAL_SLACK_BYTES=${SCAN_UNTRUSTED_REAL_SLACK:-$((64 * 1024 * 1024))}
+DISK_MARGIN_BYTES=$((2 * 1024 * 1024 * 1024))
+REAL_SLACK_BYTES=$((64 * 1024 * 1024))
+if [[ ${SCAN_UNTRUSTED_TEST:-} == 1 ]]; then
+  DISK_MARGIN_BYTES=${SCAN_UNTRUSTED_DISK_MARGIN:-$DISK_MARGIN_BYTES}
+  REAL_SLACK_BYTES=${SCAN_UNTRUSTED_REAL_SLACK:-$REAL_SLACK_BYTES}
+fi
+readonly DISK_MARGIN_BYTES REAL_SLACK_BYTES
 readonly MAX_HITS=8
 readonly MAX_LOOKUPS=300
 readonly LOW_DOWNLOADS=1000
@@ -36,6 +41,7 @@ large=0
 use_bwrap=0
 work_base=$CACHE_ROOT
 bound_src=''
+extract_pid=''
 target=''
 kind=''
 root=''
@@ -73,9 +79,9 @@ files are scanned like any archive. This always goes online.
              unpack cap and use a disk budget (free space minus a 2 GiB margin),
              refuse compression ratios above 100:1 (bombs; video is near 1:1),
              stop an extraction that writes more bytes than the archive declared,
-             and do not read files over 64 MiB (they are listed instead; HIGH if
-             their content type is text, script or executable). Media is not
-             inspected inside. Per run on purpose: there is no environment variable.
+             and do not read files over 64 MiB (each is listed with its content type;
+             HIGH if text, script or executable, WARN if not recognisably video,
+             audio or image). Media is not inspected inside. Per run on purpose: there is no environment variable.
   --work-dir <dir>
              unpack under <dir>/scan-untrusted (mode 700) instead of ~/.cache,
              for example on a bigger disk. Only run.* folders made by this run
@@ -198,29 +204,37 @@ plan_large_extract() {
   biggest=$(awk '{ if ($5 > m) m = $5 } END { printf "%.0f", m }' "$work/listing")
   large_cap=$((total + REAL_SLACK_BYTES + entries * 4096))
   ((large_cap > budget)) && large_cap=$budget
-  large_fsize=$(((biggest + REAL_SLACK_BYTES) / 1024))
+  large_fsize=$(((biggest + (REAL_SLACK_BYTES > 0 ? REAL_SLACK_BYTES : 0)) / 1024))
   report INFO "Large-media mode: budget $budget bytes, real bytes written are capped at $large_cap"
 }
 
+stop_extract() {
+  [[ -n $extract_pid ]] || return 0
+  pkill -KILL -P "$extract_pid" 2>/dev/null
+  kill -KILL "$extract_pid" 2>/dev/null
+  wait "$extract_pid" 2>/dev/null
+  extract_pid=''
+}
+
 extract_watched() {
-  local archive=$1 dest=$2 cap=$3 fsize=$4 entries=$5 pid real rc
+  local archive=$1 dest=$2 cap=$3 fsize=$4 real rc
   (
     ulimit -f "$fsize"
     sandbox rw "$dest" bsdtar -x --no-same-owner --no-xattrs --no-acls --no-fflags -f "$archive" </dev/null
   ) 2>"$work/err" &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
+  extract_pid=$!
+  while kill -0 "$extract_pid" 2>/dev/null; do
     sleep 0.2
     real=$(du -sb -- "$dest" 2>/dev/null | cut -f1)
     if [[ $real =~ ^[0-9]+$ ]] && ((real > cap)); then
-      pkill -KILL -P "$pid" 2>/dev/null
-      kill -KILL "$pid" 2>/dev/null
-      wait "$pid" 2>/dev/null
+      stop_extract
       return 99
     fi
   done
-  wait "$pid"
+  wait "$extract_pid"
   rc=$?
+  extract_pid=''
+  chmod -R u+rwX "$dest" 2>/dev/null
   real=$(du -sb -- "$dest" 2>/dev/null | cut -f1)
   [[ $real =~ ^[0-9]+$ ]] && ((real > cap)) && return 99
   ((rc == 153)) && return 99
@@ -270,7 +284,7 @@ unpack_archive() {
   fi
 
   if ((large)); then
-    extract_watched "$archive" "$dest" "$cap" "$fsize" "$entries"
+    extract_watched "$archive" "$dest" "$cap" "$fsize"
   else
     (
       ulimit -f "$fsize"
@@ -386,17 +400,22 @@ check_file_types() {
 }
 
 check_large_media() {
-  local big=$work/big-media flag='application/(x-shellscript|javascript|json|x-executable|x-pie-executable|x-sharedlib|x-dosexec|vnd\.microsoft\.portable-executable|x-mach-binary|x-msi|x-msdownload|java-archive|vnd\.android\.package-archive)'
-  local total flagged opaque
-  find "$root" -type f -size +"${MEDIA_SKIP_BYTES}"c -printf '%P\0' |
+  local big=$work/big-media mib=$((MEDIA_SKIP_BYTES / 1024 / 1024))
+  local code='text/|application/(x-shellscript|javascript|json|x-executable|x-pie-executable|x-sharedlib|x-dosexec|vnd\.microsoft\.portable-executable|x-mach-binary|x-msi|x-msdownload|java-archive|vnd\.android\.package-archive)'
+  local media='(video|audio|image)/|application/mxf'
+  local total risky known
+  sandbox ro "$root" find . -type f -size +"${MEDIA_SKIP_BYTES}"c -printf '%P\0' |
     sandbox ro "$root" xargs -0 -r file --mime-type -N -F '|' -- >"$big" 2>/dev/null
   total=$(wc -l <"$big")
   ((total > 0)) || return 0
-  grep -E "\\| (text/|$flag)" "$big" |
-    list_check HIGH "Files over $((MEDIA_SKIP_BYTES / 1024 / 1024)) MiB were not read, and their content is text, script or executable"
-  flagged=$(grep -cE "\\| (text/|$flag)" "$big")
-  opaque=$((total - flagged))
-  ((opaque > 0)) && skipped+=("$opaque large file(s) over $((MEDIA_SKIP_BYTES / 1024 / 1024)) MiB were not inspected inside (media: polyglots and parser exploits are not detected)")
+  grep -E "\\| ($code)" "$big" |
+    list_check HIGH "Files over $mib MiB were not read, and their content is text, script or executable"
+  grep -vE "\\| ($code|$media)" "$big" |
+    list_check WARN "Files over $mib MiB were not read and are not recognisably media (name and content type)"
+  grep -E "\\| ($media)" "$big" | grep -vE "\\| ($code)" |
+    list_check INFO "Media files over $mib MiB, not read"
+  known=$(grep -E "\\| ($media)" "$big" | grep -cvE "\\| ($code)")
+  ((known > 0)) && skipped+=("$known media file(s) over $mib MiB were not inspected inside (polyglots and parser exploits are not detected)")
   return 0
 }
 
@@ -489,7 +508,7 @@ run_yara() {
   if ((large)); then
     out=$(sandbox ro "$root" yara -r -w --skip-larger="$MEDIA_SKIP_BYTES" "$YARA_RULES" . 2>"$work/err")
     rc=$?
-    ((rc > 1)) && skipped+=("YARA: did not run cleanly in large-media mode (needs yara 4.3+ for --skip-larger)")
+    ((rc != 0)) && skipped+=("YARA: did not run cleanly in large-media mode (--skip-larger needs yara 4.3+): $(head -n 1 "$work/err" | sanitize)")
   else
     out=$(sandbox ro "$root" yara -r -w "$YARA_RULES" . 2>/dev/null)
   fi
@@ -961,7 +980,7 @@ main() {
       --keep) keep=1 ;;
       --large-media) large=1 ;;
       --work-dir)
-        (($# >= 2)) || die "--work-dir needs a folder"
+        (($# >= 2)) && [[ $2 != -* ]] || die "--work-dir needs a folder"
         work_base=$2
         shift
         ;;
@@ -993,14 +1012,16 @@ main() {
   fi
 
   if [[ $work_base != "$CACHE_ROOT" ]]; then
-    [[ -n $work_base ]] || die "--work-dir needs a folder"
+    [[ -n $work_base && $work_base != -* ]] || die "--work-dir needs a folder"
     mkdir -p -- "$work_base" || die "cannot create $work_base"
     work_base=$(realpath -- "$work_base")/scan-untrusted
   fi
-  mkdir -p "$work_base" && chmod 700 "$work_base"
+  mkdir -p "$work_base" && chmod 700 "$work_base" || die "cannot make $work_base private"
+  [[ -O $work_base && ! -L $work_base ]] || die "$work_base is not a plain folder owned by you"
   ((large)) && rg_size=(--max-filesize "$MEDIA_SKIP_BYTES")
   work=$(mktemp -d "$work_base/run.XXXXXXXX") || die "cannot create work directory"
-  trap cleanup EXIT
+  trap 'stop_extract; exit 143' TERM INT HUP
+  trap 'stop_extract; cleanup' EXIT
   root=$work/tree
   mkdir -p "$root"
 

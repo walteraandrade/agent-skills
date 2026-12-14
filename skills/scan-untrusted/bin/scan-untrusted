@@ -5,6 +5,16 @@ shopt -s lastpipe
 readonly PROG=${0##*/}
 readonly MAX_UNPACKED_BYTES=$((2 * 1024 * 1024 * 1024))
 readonly MAX_ENTRIES=200000
+readonly MEDIA_SKIP_BYTES=$((64 * 1024 * 1024))
+readonly MAX_RATIO=100
+readonly RATIO_FLOOR_BYTES=$((256 * 1024 * 1024))
+DISK_MARGIN_BYTES=$((2 * 1024 * 1024 * 1024))
+REAL_SLACK_BYTES=$((64 * 1024 * 1024))
+if [[ ${SCAN_UNTRUSTED_TEST:-} == 1 ]]; then
+  DISK_MARGIN_BYTES=${SCAN_UNTRUSTED_DISK_MARGIN:-$DISK_MARGIN_BYTES}
+  REAL_SLACK_BYTES=${SCAN_UNTRUSTED_REAL_SLACK:-$REAL_SLACK_BYTES}
+fi
+readonly DISK_MARGIN_BYTES REAL_SLACK_BYTES
 readonly MAX_HITS=8
 readonly MAX_LOOKUPS=300
 readonly LOW_DOWNLOADS=1000
@@ -27,12 +37,18 @@ warn=0
 online=0
 keep=0
 skip_dev=0
+large=0
 use_bwrap=0
+work_base=$CACHE_ROOT
+bound_src=''
+extract_pid=''
 target=''
 kind=''
 root=''
 work=''
 extra_binds=()
+late_binds=()
+rg_size=()
 skipped=()
 
 if [[ -t 1 ]]; then
@@ -43,7 +59,7 @@ fi
 
 usage() {
   cat <<EOF
-Usage: $PROG [--online] [--keep] <git-url | archive | file | directory>
+Usage: $PROG [--online] [--keep] [--large-media] [--work-dir <dir>] <git-url | archive | file | directory>
        $PROG [--keep] npm:<name>[@version]
        $PROG [--keep] pypi:<name>[==version]
 
@@ -58,6 +74,18 @@ files are scanned like any archive. This always goes online.
              and the file hash on VirusTotal. Sends dependency names and versions
              to those services, nothing else.
   --keep     keep the fetched/extracted copy and print its path
+  --large-media
+             for archives of big media (4K clips, 5 to 10+ GB): drop the 2 GiB
+             unpack cap and use a disk budget (free space minus a 2 GiB margin),
+             refuse compression ratios above 100:1 (bombs; video is near 1:1),
+             stop an extraction that writes more bytes than the archive declared,
+             and do not read files over 64 MiB (each is listed with its content type;
+             HIGH if text, script or executable, WARN if not recognisably video,
+             audio or image). Media is not inspected inside. Per run on purpose: there is no environment variable.
+  --work-dir <dir>
+             unpack under <dir>/scan-untrusted (mode 700) instead of ~/.cache,
+             for example on a bigger disk. Only run.* folders made by this run
+             are deleted.
 
 Exit status: 0 no known red flags, 1 warnings, 2 high-risk findings, 3 usage or fetch error.
 A clean result means "nothing known was found", never "safe to run".
@@ -100,16 +128,20 @@ sandbox() {
   [[ $mode == rw ]] && bind=--bind
   bwrap --unshare-all --die-with-parent --new-session \
     --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --tmpfs "$HOME" \
-    "${extra_binds[@]}" "$bind" "$dir" "$dir" --chdir "$dir" \
+    "${extra_binds[@]}" "$bind" "$dir" "$dir" "${late_binds[@]}" --chdir "$dir" \
     --clearenv --setenv PATH /usr/bin --setenv LC_ALL C.UTF-8 --setenv HOME "$HOME" \
     -- "$@"
 }
 
 cleanup() {
-  [[ -n $work && $work == "$CACHE_ROOT"/* && -d $work ]] || return 0
+  [[ -n $work && $work == "$work_base"/run.* && -d $work ]] || return 0
   if ((keep)) && [[ $kind != dir ]]; then
-    printf '\nKept copy (not executed, not trusted): %s\n' "$root"
-    return 0
+    if [[ -n $bound_src ]]; then
+      printf '\nNothing was copied: the file was read in place at %s\n' "$bound_src"
+    else
+      printf '\nKept copy (not executed, not trusted): %s\n' "$root"
+      return 0
+    fi
   fi
   chmod -R u+rwX "$work" 2>/dev/null
   rm -rf -- "$work"
@@ -148,8 +180,70 @@ lookup_hash() {
   fi
 }
 
+plan_large_extract() {
+  local archive=$1 dest=$2 entries=$3 total=$4 size avail budget biggest
+  large_cap=0
+  large_fsize=0
+  size=$(stat -c %s -- "$archive")
+  avail=$(df -B1 --output=avail -- "$dest" | tail -n 1 | tr -d ' ')
+  [[ $avail =~ ^[0-9]+$ ]] || avail=0
+  budget=$((avail - DISK_MARGIN_BYTES))
+  if ((entries > MAX_ENTRIES)); then
+    report HIGH "Archive lists too many entries to unpack safely (possible archive bomb); contents not scanned"
+    return 1
+  fi
+  if ((total > RATIO_FLOOR_BYTES && size > 0 && total > size * MAX_RATIO)); then
+    report HIGH "Archive unpacks to over ${MAX_RATIO}x its size (possible archive bomb; video is near 1:1); contents not scanned" \
+      "declared $total bytes from a $size byte archive"
+    return 1
+  fi
+  if ((total > budget)); then
+    report HIGH "Archive unpacks to $total bytes but only $((budget > 0 ? budget : 0)) are free on the work disk after a $((DISK_MARGIN_BYTES / 1024 / 1024)) MiB margin (use --work-dir on a bigger disk); contents not scanned"
+    return 1
+  fi
+  biggest=$(awk '{ if ($5 > m) m = $5 } END { printf "%.0f", m }' "$work/listing")
+  large_cap=$((total + REAL_SLACK_BYTES + entries * 4096))
+  ((large_cap > budget)) && large_cap=$budget
+  large_fsize=$(((biggest + (REAL_SLACK_BYTES > 0 ? REAL_SLACK_BYTES : 0)) / 1024))
+  report INFO "Large-media mode: budget $budget bytes, real bytes written are capped at $large_cap"
+}
+
+stop_extract() {
+  [[ -n $extract_pid ]] || return 0
+  pkill -KILL -P "$extract_pid" 2>/dev/null
+  kill -KILL "$extract_pid" 2>/dev/null
+  wait "$extract_pid" 2>/dev/null
+  extract_pid=''
+}
+
+extract_watched() {
+  local archive=$1 dest=$2 cap=$3 fsize=$4 real rc
+  (
+    ulimit -f "$fsize"
+    sandbox rw "$dest" bsdtar -x --no-same-owner --no-xattrs --no-acls --no-fflags -f "$archive" </dev/null
+  ) 2>"$work/err" &
+  extract_pid=$!
+  while kill -0 "$extract_pid" 2>/dev/null; do
+    sleep 0.2
+    real=$(du -sb -- "$dest" 2>/dev/null | cut -f1)
+    if [[ $real =~ ^[0-9]+$ ]] && ((real > cap)); then
+      stop_extract
+      return 99
+    fi
+  done
+  wait "$extract_pid"
+  rc=$?
+  extract_pid=''
+  chmod -R u+rwX "$dest" 2>/dev/null
+  real=$(du -sb -- "$dest" 2>/dev/null | cut -f1)
+  [[ $real =~ ^[0-9]+$ ]] && ((real > cap)) && return 99
+  ((rc == 153)) && return 99
+  return "$rc"
+}
+
 unpack_archive() {
-  local archive=$1 dest=${2:-$root} sha entries total bad links rc
+  local archive=$1 dest=${2:-$root} sha entries total bad links rc name
+  local cap=$MAX_UNPACKED_BYTES fsize=$((MAX_UNPACKED_BYTES / 1024))
   mkdir -p "$dest"
   extra_binds+=(--ro-bind "$archive" "$archive")
   sha=$(sha256sum -- "$archive" | cut -d' ' -f1)
@@ -159,7 +253,14 @@ unpack_archive() {
   if ! sandbox ro "$work" bsdtar -tf "$archive" >"$work/names" 2>"$work/err"; then
     kind=file
     report INFO "Not a readable archive; scanning it as a single file"
-    cp --no-preserve=mode -- "$archive" "$dest/"
+    if ((use_bwrap)); then
+      name=${archive##*/}
+      : >"$dest/$name"
+      late_binds+=(--ro-bind "$archive" "$dest/$name")
+      bound_src=$archive
+    else
+      cp --no-preserve=mode -- "$archive" "$dest/"
+    fi
     return 0
   fi
   sandbox ro "$work" bsdtar -tvf "$archive" >"$work/listing" 2>/dev/null
@@ -173,17 +274,29 @@ unpack_archive() {
   links=$(grep -cE '^[lh]' "$work/listing")
   ((links > 0)) && report WARN "Archive contains $links symlink or hardlink entries"
 
-  if ((entries > MAX_ENTRIES || total > MAX_UNPACKED_BYTES)); then
+  if ((large)); then
+    plan_large_extract "$archive" "$dest" "$entries" "$total" || return 1
+    cap=$large_cap
+    fsize=$large_fsize
+  elif ((entries > MAX_ENTRIES || total > MAX_UNPACKED_BYTES)); then
     report HIGH "Archive is too large to unpack safely (possible archive bomb); contents not scanned"
     return 1
   fi
 
-  (
-    ulimit -f $((MAX_UNPACKED_BYTES / 1024))
-    sandbox rw "$dest" bsdtar -x --no-same-owner --no-xattrs --no-acls --no-fflags -f "$archive" </dev/null
-  ) 2>"$work/err"
+  if ((large)); then
+    extract_watched "$archive" "$dest" "$cap" "$fsize"
+  else
+    (
+      ulimit -f "$fsize"
+      sandbox rw "$dest" bsdtar -x --no-same-owner --no-xattrs --no-acls --no-fflags -f "$archive" </dev/null
+    ) 2>"$work/err"
+  fi
   rc=$?
   chmod -R u+rwX "$dest" 2>/dev/null
+  if ((large && rc == 99)); then
+    report HIGH "Extraction wrote more bytes than the archive declared or the disk budget allows; stopped, contents not scanned"
+    return 1
+  fi
   if grep -qiE 'passphrase|encrypt' "$work/err"; then
     report HIGH "Archive is password-protected; its contents were not scanned"
     return 1
@@ -202,7 +315,7 @@ grep_check() {
   local level=$1 title=$2 pattern=$3 rc total hits
   shift 3
   sandbox ro "$root" rg --no-config -uu -a -n -P --no-heading --color=never \
-    --max-columns=200 --max-columns-preview "$@" -e "$pattern" . >"$work/hits" 2>"$work/err"
+    --max-columns=200 --max-columns-preview "${rg_size[@]}" "$@" -e "$pattern" . >"$work/hits" 2>"$work/err"
   rc=$?
   ((rc > 1)) && report WARN "Check did not run cleanly: $title" "$(head -n 3 "$work/err" | sanitize)"
   total=$(wc -l <"$work/hits")
@@ -254,10 +367,17 @@ check_names() {
 
   find "$root" \( -name .git -o -name node_modules \) -prune -o -type f \( \
     -iname '*.desktop' -o -iname '*.lnk' -o -iname '*.scr' -o -iname '*.hta' -o -iname '*.vbs' \
-    -o -iname '*.appimage' \
+    -o -iname '*.appimage' -o -iname '*.jsxbin' -o -iname '*.bat' -o -iname '*.cmd' -o -iname '*.ps1' \
+    -o -iname '*.exe' -o -iname '*.url' -o -iname '*.command' \
     -o -iregex '.*\.\(pdf\|docx?\|xlsx?\|jpe?g\|png\|txt\)\.\(exe\|sh\|js\|desktop\|scr\|bat\|cmd\|ps1\|vbs\|jar\|py\)' \
     \) -printf '%P\n' |
     list_check WARN "Launcher-type or double-extension files"
+
+  ((large)) && find "$root" \( -name .git -o -name node_modules \) -prune -o -type f -iname '*.jsx' -printf '%P\n' |
+    list_check WARN "Adobe ExtendScript (.jsx) runs inside Premiere and After Effects; read it before opening the project"
+
+  find "$root" \( -name .git -o -name node_modules \) -prune -o -type f -iname '*.mogrt' -printf '%P\n' |
+    list_check INFO "Nested archives (.mogrt is a ZIP; scan each one separately)"
 
   find "$root" \( -name .git -o -name node_modules \) -prune -o -type l -printf '%P -> %l\n' |
     grep -E ' -> (/|(.*/)?\.\.(/|$))' |
@@ -269,7 +389,7 @@ check_file_types() {
   find "$root" \( -name .git -o -name node_modules \) -prune -o -type f -printf '%P\0' |
     sandbox ro "$root" xargs -0 -r file --mime-type -N -F '|' -- >"$types" 2>/dev/null
 
-  grep -iE '\.(woff2?|ttf|otf|eot|png|jpe?g|gif|ico|webp|bmp|mp3|mp4|pdf|zip|gz)\| (text/|application/(javascript|x-shellscript|json))' "$types" |
+  grep -iE '\.(woff2?|ttf|otf|eot|png|jpe?g|gif|ico|webp|bmp|mp3|mp4|mov|mxf|mkv|avi|wav|braw|r3d|m4a|aac|webm|pdf|zip|gz)\| (text/|application/(javascript|x-shellscript|json))' "$types" |
     list_check HIGH "Files named like fonts, images or media but containing text or script"
 
   grep -E '\| application/(x-executable|x-pie-executable|x-sharedlib|x-dosexec|vnd\.microsoft\.portable-executable|x-mach-binary|x-msi|x-msdownload|java-archive|vnd\.android\.package-archive)' "$types" |
@@ -277,6 +397,26 @@ check_file_types() {
 
   grep -E '\| application/(zip|x-7z-compressed|x-rar|vnd\.rar|x-tar|gzip|x-xz|x-bzip2|zstd|x-iso9660-image)' "$types" |
     list_check INFO "Nested archives (scan each one separately)"
+}
+
+check_large_media() {
+  local big=$work/big-media mib=$((MEDIA_SKIP_BYTES / 1024 / 1024))
+  local code='text/|application/(x-shellscript|javascript|json|x-executable|x-pie-executable|x-sharedlib|x-dosexec|vnd\.microsoft\.portable-executable|x-mach-binary|x-msi|x-msdownload|java-archive|vnd\.android\.package-archive)'
+  local media='(video|audio|image)/|application/mxf'
+  local total risky known
+  sandbox ro "$root" find . -type f -size +"${MEDIA_SKIP_BYTES}"c -printf '%P\0' |
+    sandbox ro "$root" xargs -0 -r file --mime-type -N -F '|' -- >"$big" 2>/dev/null
+  total=$(wc -l <"$big")
+  ((total > 0)) || return 0
+  grep -E "\\| ($code)" "$big" |
+    list_check HIGH "Files over $mib MiB were not read, and their content is text, script or executable"
+  grep -vE "\\| ($code|$media)" "$big" |
+    list_check WARN "Files over $mib MiB were not read and are not recognisably media (name and content type)"
+  grep -E "\\| ($media)" "$big" | grep -vE "\\| ($code)" |
+    list_check INFO "Media files over $mib MiB, not read"
+  known=$(grep -E "\\| ($media)" "$big" | grep -cvE "\\| ($code)")
+  ((known > 0)) && skipped+=("$known media file(s) over $mib MiB were not inspected inside (polyglots and parser exploits are not detected)")
+  return 0
 }
 
 check_patterns() {
@@ -346,6 +486,7 @@ run_clamav() {
   }
   out=$(sandbox ro "$root" clamscan -r --infected --no-summary . 2>&1)
   rc=$?
+  ((large)) && skipped+=("ClamAV: files over its own size limit (100 MB by default) are not scanned")
   case $rc in
     0) ;;
     1) report HIGH "ClamAV matched known malware" "$(head -n 20 <<<"$out" | sanitize)" ;;
@@ -354,7 +495,7 @@ run_clamav() {
 }
 
 run_yara() {
-  local out
+  local out rc=0
   have yara || {
     skipped+=("YARA: yara not installed")
     return 0
@@ -364,7 +505,13 @@ run_yara() {
     return 0
   }
   extra_binds+=(--ro-bind "$YARA_RULES" "$YARA_RULES")
-  out=$(sandbox ro "$root" yara -r -w "$YARA_RULES" . 2>/dev/null)
+  if ((large)); then
+    out=$(sandbox ro "$root" yara -r -w --skip-larger="$MEDIA_SKIP_BYTES" "$YARA_RULES" . 2>"$work/err")
+    rc=$?
+    ((rc != 0)) && skipped+=("YARA: did not run cleanly in large-media mode (--skip-larger needs yara 4.3+): $(head -n 1 "$work/err" | sanitize)")
+  else
+    out=$(sandbox ro "$root" yara -r -w "$YARA_RULES" . 2>/dev/null)
+  fi
   [[ -n $out ]] && report WARN "YARA rules matched" "$(head -n 20 <<<"$out" | sanitize)"
   return 0
 }
@@ -831,6 +978,13 @@ main() {
     case $1 in
       --online) online=1 ;;
       --keep) keep=1 ;;
+      --large-media) large=1 ;;
+      --work-dir)
+        (($# >= 2)) && [[ $2 != -* ]] || die "--work-dir needs a folder"
+        work_base=$2
+        shift
+        ;;
+      --work-dir=*) work_base=${1#--work-dir=} ;;
       -h | --help)
         usage
         exit 0
@@ -857,9 +1011,17 @@ main() {
     use_bwrap=1
   fi
 
-  mkdir -p "$CACHE_ROOT" && chmod 700 "$CACHE_ROOT"
-  work=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXX") || die "cannot create work directory"
-  trap cleanup EXIT
+  if [[ $work_base != "$CACHE_ROOT" ]]; then
+    [[ -n $work_base && $work_base != -* ]] || die "--work-dir needs a folder"
+    mkdir -p -- "$work_base" || die "cannot create $work_base"
+    work_base=$(realpath -- "$work_base")/scan-untrusted
+  fi
+  mkdir -p "$work_base" && chmod 700 "$work_base" || die "cannot make $work_base private"
+  [[ -O $work_base && ! -L $work_base ]] || die "$work_base is not a plain folder owned by you"
+  ((large)) && rg_size=(--max-filesize "$MEDIA_SKIP_BYTES")
+  work=$(mktemp -d "$work_base/run.XXXXXXXX") || die "cannot create work directory"
+  trap 'stop_extract; exit 143' TERM INT HUP
+  trap 'stop_extract; cleanup' EXIT
   root=$work/tree
   mkdir -p "$root"
 
@@ -888,6 +1050,7 @@ main() {
     check_embedded_git
     check_names
     check_file_types
+    ((large)) && check_large_media
     check_patterns
     check_dependencies
     run_clamav

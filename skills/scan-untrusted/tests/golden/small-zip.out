@@ -1,0 +1,7 @@
+[INFO] sha256 X
+[INFO] Archive lists 3 entries, 23 bytes unpacked
+
+Skipped: Registry reputation and known-malware lookup: needs --online (sends dependency names to npm, PyPI and osv.dev)
+Skipped: ClamAV: clamscan not installed
+Skipped: YARA: yara not installed
+No known red flags. That is not proof of safety: run it only inside a throwaway VM.

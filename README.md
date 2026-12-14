@@ -8,7 +8,7 @@ Personal Claude Code skills for reviewing, watching and landing pull requests, p
 | `vigil` | Watches a PR until it merges and answers every review comment: fix with one commit each, or decline with evidence | `gh`, `jq`, `git` |
 | `merge-train` | Orders, rebases, tests and merges open PRs, then cleans up | `gh`, `git` |
 | `pr-format` | PR body template (Summary, Evidence, Merge Danger) for repos without their own | none |
-| `scan-untrusted` | Static triage of a package, repo, archive or folder before you install or open it; ships its CLI in `bin/` | `git`, `rg`, `bsdtar`, `file`, `jq`; `bwrap` optional |
+| `scan-untrusted` | Static triage of a package, repo, archive or folder before you install or open it; ships its CLI in `bin/`; `--large-media` and `--work-dir <dir>` for archives of big media; tests in `skills/scan-untrusted/tests/run.sh` | `git`, `rg`, `bsdtar`, `file`, `jq`; `bwrap` optional |
 
 ## Install in cloud sessions
 

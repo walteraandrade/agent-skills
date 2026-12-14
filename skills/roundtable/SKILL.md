@@ -1,9 +1,11 @@
 ---
 name: roundtable
-description: Review a pull request with four independent reviewers in one round (Mat, Poteto, Addy, and the Stranger, an adversarial reviewer on Fable 5.2) and post each finding as an inline PR comment. Use when asked for a roundtable, or to review a PR "with the roundtable".
+description: Review a pull request with four independent reviewers in one round (Mat, Poteto, Addy, and the Stranger, an adversarial reviewer on Fable 5.2) and post each finding as an inline PR comment. The fallback when the automatic Claude review on GitHub did not run (it posts that it did not, for example out of credits). Use when asked for a roundtable, to review a PR "with the roundtable", or when the PR says the automatic review did not run.
 ---
 
 # Roundtable
+
+Where a repository reviews pull requests automatically with Claude on GitHub, the roundtable is the fallback: run it when that review did not run (the PR says so), then `vigil`. On a machine with `agy`, the `stranger` skill (Neon) still runs as well.
 
 One round of review on one pull request, in whatever repository you are in. Four seats at the table, and each seat is **exactly one reviewer** carrying its own brief (below):
 

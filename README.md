@@ -4,7 +4,8 @@ Personal Claude Code skills for reviewing, watching and landing pull requests, p
 
 | Skill | What it does | Needs |
 |---|---|---|
-| `roundtable` | One review round on a PR with four independent reviewers (Mat, Poteto, Addy, and the Stranger on Fable 5.2), posted as one GitHub review | `gh`, `git` |
+| `roundtable` | Fallback review when the automatic Claude review on GitHub cannot run (out of credits, API down): four reviewers (Mat, Poteto, Addy, and the Stranger on Fable 5.2), posted as one GitHub review | `gh`, `git` |
+| `stranger` | Adversarial review of a PR by Gemini 4 Neon, posted as one GitHub review. Runs only where `agy` is installed; elsewhere it says it did not run | `gh`, `git`, `agy` |
 | `vigil` | Watches a PR until it merges and answers every review comment: fix with one commit each, or decline with evidence | `gh`, `jq`, `git` |
 | `merge-train` | Orders, rebases, tests and merges open PRs, then cleans up | `gh`, `git` |
 | `pr-format` | PR body template (Summary, Evidence, Merge Danger) for repos without their own | none |
@@ -16,7 +17,7 @@ Cloud sessions never read your local `~/.claude`. Plugins from your own marketpl
 
 1. Open claude.ai/code, then the settings of the cloud environment your sessions use.
 2. Paste the contents of [cloud-setup.sh](cloud-setup.sh) into **Setup script** and save. Network access must be **Limited** or **Full** (github.com is on the default Limited list).
-3. Start sessions in that environment. The skills show up under their plain names (`roundtable`, `vigil`, …).
+3. Start sessions in that environment. The skills show up under their plain names (`roundtable`, `vigil`, `merge-train`, …). `stranger` installs too, but cloud sessions have no `agy`, so it only reports that it did not run.
 
 The environment caches the setup result for up to about 7 days. After you push a change here, edit the setup script (a comment is enough) to make the next session pick it up.
 

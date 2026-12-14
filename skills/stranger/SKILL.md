@@ -5,7 +5,7 @@ description: Adversarial review of a pull request by Gemini 4 Neon (through the 
 
 # Stranger
 
-One adversarial review of one pull request, by a model other than Claude. The Claude review of the PR is automatic, on GitHub. The Stranger is the local one: it runs where `agy` is installed and signed in, and nowhere else.
+One adversarial review of one pull request, by a model other than Claude. The Claude review of the PR is automatic, on GitHub; when the PR says it did not run (out of credits, API down), the fallback is `roundtable`. The Stranger is the local one: it runs where `agy` is installed and signed in, and nowhere else.
 
 Nothing here edits code, pushes, approves or requests changes. The deliverable is the comments on the PR.
 

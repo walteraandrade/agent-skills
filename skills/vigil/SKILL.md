@@ -115,30 +115,32 @@ Never force-push, rebase a pushed branch, merge, approve, or change a test so it
 
 Reply only after the push, so every link opens. Answer each thread in the thread; answer a review body or a conversation comment with one comment on the PR that quotes the line it answers.
 
-Every reply is short and ends with the marker that tells the next batch it was answered:
+Post every reply with [scripts/reply](scripts/reply), never with a bare `gh api` call or a GitHub tool. It adds the `<!-- vigil -->` marker that tells the next batch the comment was answered; a reply without it makes the thread come back as unanswered:
+
+```sh
+"${CLAUDE_SKILL_DIR}/scripts/reply" <pr> --thread <comment id> [--repo <owner/name>] <<'EOF'
+<reply>
+EOF
+```
+
+`<comment id>` is the number after `#discussion_r` in the comment's link. Leave out `--thread` to answer a review body or a conversation comment. If the script cannot run, end the reply with the marker by hand.
+
+Every reply is short and takes one of these forms:
 
 ```
 Fixed in [`<short sha>`](https://github.com/<owner>/<repo>/commit/<full sha>). <What changed, in one or two sentences, and the test that now fails without it.>
-
-<!-- vigil -->
 ```
 
 ```
 Not changing this: <why, in two or three sentences>. <The evidence: the rule quoted, the decision file, the test that already covers it, or the command and its output.>
-
-<!-- vigil -->
 ```
 
 ```
 Out of scope for #<issue>: <why>. <What it would take.> I can open an issue for it.
-
-<!-- vigil -->
 ```
 
 ```
 This waits for @<repo owner>: <the choice, and the options>.
-
-<!-- vigil -->
 ```
 
 For a choice of design, name the option you took ("Option A, done in …"). Write to the reviewer, in the repo's words, as plainly as the comment was written.

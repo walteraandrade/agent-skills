@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Answer a pull request comment, always with the vigil marker.
+#
+#   reply <pr> [--thread <comment id>] [--repo <owner/name>] < body.md
+#
+# With --thread, answers in that review thread (any comment of the thread will
+# do; it is the number after #discussion_r in its link). Without it, comments
+# on the PR's conversation. The body comes from stdin.
+# REST only (cloud sessions block GraphQL). Prints the link of the reply.
+set -euo pipefail
+
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
+
+pr=""
+thread=""
+repo=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --thread) [ $# -ge 2 ] || usage; thread="${2#discussion_r}"; [ -n "$thread" ] || usage; shift 2 ;;
+    --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
+    -h|--help) usage ;;
+    -*) echo "unknown option: $1" >&2; usage ;;
+    *) [ -z "$pr" ] || { echo "one PR number only; a comment id goes after --thread" >&2; usage; }
+       pr="${1#\#}"; shift ;;
+  esac
+done
+case "$pr" in ''|*[!0-9]*) echo "give a PR number" >&2; usage ;; esac
+case "$thread" in *[!0-9]*) echo "--thread takes a comment id" >&2; usage ;; esac
+
+body=$(cat)
+[ -n "${body//[[:space:]]/}" ] || { echo "the body on stdin is empty" >&2; exit 1; }
+marker='<!-- vigil -->'
+case $'\n'"$body" in *$'\n'"$marker") ;; *) body="$body"$'\n\n'"$marker" ;; esac
+
+if [ -z "$repo" ]; then
+  repo=$(gh api 'repos/{owner}/{repo}' --jq .full_name)
+fi
+
+endpoint="repos/$repo/issues/$pr/comments"
+if [ -n "$thread" ]; then
+  root=$(gh api "repos/$repo/pulls/comments/$thread" --jq '.in_reply_to_id // .id')
+  endpoint="repos/$repo/pulls/$pr/comments/$root/replies"
+fi
+jq -n --arg body "$body" '{body: $body}' | gh api -X POST "$endpoint" --input - --jq .html_url

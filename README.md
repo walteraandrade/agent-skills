@@ -4,10 +4,10 @@ Personal Claude Code skills for reviewing, watching and landing pull requests, p
 
 | Skill | What it does | Needs |
 |---|---|---|
-| `roundtable` | Fallback review when the automatic Claude review on GitHub cannot run (out of credits, API down): four reviewers (Mat, Poteto, Addy, and the Stranger on Fable 5.2), posted as one GitHub review | `gh`, `git` |
-| `stranger` | Adversarial review of a PR by Gemini 4 Neon, posted as one GitHub review. Runs only where `agy` is installed; elsewhere it says it did not run | `gh`, `git`, `agy` |
-| `vigil` | Watches a PR until it merges and answers every review comment: fix with one commit each, or decline with evidence | `gh`, `jq`, `git` |
-| `merge-train` | Orders, rebases, tests and merges open PRs, then cleans up | `gh`, `git` |
+| `roundtable` | Full review, for projects whose rules ask for it or when a PR's automatic review did not run: four reviewers (Mat, Poteto, Addy, and the Stranger on Fable 5.2), posted as one GitHub review | `gh`, `git` |
+| `stranger` | Default local review: adversarial, by a separate Claude agent on Fable 5.2, posted as one GitHub review | `gh`, `git`, the `Agent` tool with Fable |
+| `vigil` | Watches a PR until it merges and answers every review comment: fix with one commit each, or decline with evidence. `scripts/reply` adds its marker to every answer | `gh`, `jq`, `git` |
+| `merge-train` | Orders, rebases, tests and merges open PRs (merge commits by default), then cleans up | `gh`, `git` |
 | `pr-format` | PR body template (Summary, Evidence, Merge Danger) for repos without their own | none |
 | `scan-untrusted` | Static triage of a package, repo, archive or folder before you install or open it; ships its CLI in `bin/`; `--large-media` and `--work-dir <dir>` for archives of big media; tests in `skills/scan-untrusted/tests/run.sh` | `git`, `rg`, `bsdtar`, `file`, `jq`; `bwrap` optional |
 
@@ -17,7 +17,7 @@ Cloud sessions never read your local `~/.claude`. Plugins from your own marketpl
 
 1. Open claude.ai/code, then the settings of the cloud environment your sessions use.
 2. Paste the contents of [cloud-setup.sh](cloud-setup.sh) into **Setup script** and save. Network access must be **Limited** or **Full** (github.com is on the default Limited list).
-3. Start sessions in that environment. The skills show up under their plain names (`roundtable`, `vigil`, `merge-train`, …). `stranger` installs too, but cloud sessions have no `agy`, so it only reports that it did not run.
+3. Start sessions in that environment. The skills show up under their plain names (`roundtable`, `vigil`, `merge-train`, …). `stranger` runs there when the session can start an agent on Fable; otherwise it reports that it did not run.
 
 The environment caches the setup result for up to about 7 days. After you push a change here, edit the setup script (a comment is enough) to make the next session pick it up.
 

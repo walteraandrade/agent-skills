@@ -5,13 +5,13 @@ description: Adversarial review of a pull request by a separate Claude agent on 
 
 # Stranger
 
-One adversarial review of one pull request, by an agent on Fable 5.2 that has not seen the session's reasoning. It is the default local review. Where the project's rules (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/WORKING.md`) ask for a `roundtable`, or the PR says its automatic review did not run, run `roundtable` instead: it already seats a Stranger on Fable, so do not run this skill on top of it.
+One adversarial review of one pull request, by an agent on Fable 5.2 that has not seen the session's reasoning. If the user asked for the Stranger by name, run it. Otherwise "Which review to run" in [roundtable](../roundtable/SKILL.md) decides. A roundtable already seats a Stranger on Fable: do not run this skill on top of it.
 
 Nothing here edits code, pushes, approves or requests changes. The deliverable is the comments on the PR.
 
 ## Where it runs
 
-Anywhere the `Agent` tool takes `model: "fable"`. On Walter's machine this is the minimum review for every PR an agent opens there, unless a roundtable ran. Where that model is not available, do not substitute another one: say in the report, and in one line on the PR, `Stranger not run: Fable is not available here`.
+Anywhere the `Agent` tool takes `model: "fable"`. On Walter's machine every PR an agent opens gets at least this review, unless that order picked another one. Where that model is not available, do not substitute another one: say in the report, and in one line on the PR, `Stranger not run: Fable is not available here`.
 
 ## Arguments
 

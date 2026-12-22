@@ -50,26 +50,26 @@ One `Agent` call with `subagent_type: "general-purpose"` and `model: "fable"`. N
 
 Give it the packet and nothing else: not your opinion of the change, and not which findings you expect. If the session itself runs on Fable, run it anyway and say in the report that the Stranger shared the session's model.
 
-Then check `git status` in the worktree: if the agent changed anything, discard the round, say so, and stop. If the call fails or the answer is not JSON that fits the schema, report the round empty with the reason. Do not drop it silently, and do not fall back to another model.
+Then check `git status` in the worktree: if the agent changed anything, discard the round, say so, and stop. If `model` is not a Fable model, discard the findings and treat it as Fable not available (see "Where it runs"). If the call fails or the answer is not JSON that fits the schema, report the round empty with the reason. Do not drop it silently, and do not fall back to another model.
 
 **Schema** (paste into the prompt):
 
 ```json
-{"type": "object", "properties": {"findings": {"type": "array", "items": {"type": "object",
+{"type": "object", "properties": {"model": {"type": "string"}, "findings": {"type": "array", "items": {"type": "object",
   "properties": {"path": {"type": "string"}, "line": {"type": ["integer", "null"]},
     "severity": {"type": "string", "enum": ["Critical", "Required", "Optional", "Nit", "FYI"]},
     "finding": {"type": "string"}},
-  "required": ["path", "line", "severity", "finding"]}}}, "required": ["findings"]}
+  "required": ["path", "line", "severity", "finding"]}}}, "required": ["model", "findings"]}
 ```
 
-**Output contract** (paste into the prompt): `path` and `line` point at the RIGHT side of the diff at the head SHA, on a commentable line; `line` is `null` for a finding with no single line. `finding` is plain Markdown, at most about 120 words: what is wrong, where, why it matters, the fix, quoting the code or the rule it breaks. Check each finding against the callers, guards and tests that reach the code, and drop it if they rule it out. Zero findings is a valid answer.
+**Output contract** (paste into the prompt): `model` is the exact model name your own environment says you run on; do not guess one. `path` and `line` point at the RIGHT side of the diff at the head SHA, on a commentable line; `line` is `null` for a finding with no single line. `finding` is plain Markdown, at most about 120 words: what is wrong, where, why it matters, the fix, quoting the code or the rule it breaks. Check each finding against the callers, guards and tests that reach the code, and drop it if they rule it out. Zero findings is a valid answer.
 
 ### 4. Post
 
 One review on the head SHA, event `COMMENT`, one REST call (`gh api repos/<owner>/<repo>/pulls/<n>/reviews --input review.json`). Each finding's body:
 
 ```
-Stranger (Fable 5.2)
+Stranger (<model>)
 Finding: <severity>: <finding>
 ```
 

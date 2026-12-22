@@ -50,7 +50,8 @@ pending() {
   comments=$(list "issues/$pr/comments") || return 1
   echo "$state"
   jq -rn --arg since "$since" \
-    --argjson threads "$threads" --argjson reviews "$reviews" --argjson comments "$comments" '
+    --slurpfile t <(printf '%s' "$threads") --slurpfile r <(printf '%s' "$reviews") --slurpfile c <(printf '%s' "$comments") '
+    $t[0] as $threads | $r[0] as $reviews | $c[0] as $comments |
     ( $threads
       | group_by(.in_reply_to_id // .id)[]
       | max_by(.created_at)

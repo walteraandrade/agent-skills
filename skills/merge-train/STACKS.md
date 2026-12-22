@@ -1,0 +1,12 @@
+# Land PRs as one stack
+
+A stack is a chain of PRs, each based on the one below, that GitHub merges in one operation. `<base>` gets one push, so whatever runs on a push to it (a release, a deploy) runs once instead of once per PR. Two costs: CI still runs in full on every PR, and a PR that fails holds back every PR above it.
+
+The branches must be in the same repository; a PR from a fork lands on its own. A stack is one line: a set that needs two PRs on the same lower one is two landings.
+
+1. **Order** the PRs bottom to top: a PR goes above the ones it depends on. With no dependency, put the ones most likely to pass lowest. Read any stack they are already in with `gh api 'repos/{owner}/{repo}/stacks?pull_request=<n>'`; if its order is right and each head contains the head below it, go to step 4.
+2. **Chain** the branches with merge commits, which GitHub accepts in a stack: merge `origin/<base>` into the bottom branch, the bottom into the next, and so on up. This keeps the reviewed commits, so review replies that link to them still work, and the push needs no force. When a conflict has two valid sides, keep both and name the file in the summary. Run the tests of step 2 of [SKILL.md](SKILL.md) on the top branch, which holds every change, then push all the branches with one `git push --atomic`.
+3. **Link** them. Set each upper PR's base to the branch below it (`gh api -X PATCH 'repos/{owner}/{repo}/pulls/<upper>' -f base=<lower-branch>`), then create the stack, bottom first: `gh api -X POST 'repos/{owner}/{repo}/stacks' -F 'pull_requests[]=<bottom>' -F 'pull_requests[]=<next>'`. To put more PRs on top of an existing stack, send them to `repos/{owner}/{repo}/stacks/<stack-number>/add` instead.
+4. **Wait** until CI is green on the head of every PR in the stack.
+5. **Merge** once, on the top PR; every open PR below it goes with it. The merge endpoint of SKILL.md does not take a stack, so use the asynchronous one: `gh api -X PUT 'repos/{owner}/{repo}/pulls/<top>/merge-async' -f merge_method=merge -f sha=<top-head-sha>`. It answers with `details.uuid`. Read `gh api 'repos/{owner}/{repo}/pulls/<top>/merge-async/<uuid>'` until `status` is no longer `pending`. `enqueued` means a merge queue has it, not that it merged.
+6. **Check** that every PR in the stack has `merged: true`. On `failed`, report `details.message` and which PRs merged, and stop. If the message asks for a linear history or a rebase, ask the user first: a rebase replaces the reviewed commits and runs all of CI again.

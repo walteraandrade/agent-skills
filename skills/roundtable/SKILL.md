@@ -5,7 +5,7 @@ description: Review a pull request with four independent reviewers in one round 
 
 # Roundtable
 
-Where a repository reviews pull requests automatically with Claude on GitHub, the roundtable is the fallback: run it when that review did not run (the PR says so), then `vigil`. On a machine with `agy`, the `stranger` skill (Neon) still runs as well.
+Where a repository reviews pull requests automatically with Claude on GitHub, the roundtable is the fallback: run it when that review did not run (the PR says so), then `vigil`. Its Stranger seat takes the place of the `stranger` skill: do not run both.
 
 One round of review on one pull request, in whatever repository you are in. Four seats at the table, and each seat is **exactly one reviewer** carrying its own brief (below):
 

@@ -20,7 +20,8 @@ while [ $# -gt 0 ]; do
     --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
     -h|--help) usage ;;
     -*) echo "unknown option: $1" >&2; usage ;;
-    *) pr="${1#\#}"; shift ;;
+    *) [ -z "$pr" ] || { echo "one PR number only; a comment id goes after --thread" >&2; usage; }
+       pr="${1#\#}"; shift ;;
   esac
 done
 case "$pr" in ''|*[!0-9]*) echo "give a PR number" >&2; usage ;; esac

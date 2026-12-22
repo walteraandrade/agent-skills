@@ -62,6 +62,9 @@ printf 'The `%s` text is quoted.\n' "$marker" | reply 9 --repo o/r
 check "reply adds the marker when the body only quotes it" \
   "The \`$marker\` text is quoted."$'\n\n'"$marker" "$(posted .body)"
 
+echo hi | reply 9 4567 --repo o/r
+check "reply refuses a second number and posts nothing" "1 0" "$? $(wc -l < "$tmp/posted")"
+
 jq -n --arg m "$marker" --arg f "$footer" '[
   {id: 1, created_at: "2026-01-01T00:00:00Z", html_url: "quoting-finding", path: "a", line: 1, body: "`\($m)` is matched anywhere."},
   {id: 2, created_at: "2026-01-01T00:00:00Z", html_url: "finding", path: "a", line: 2, body: "Bug."},

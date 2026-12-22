@@ -4,10 +4,10 @@ Personal Claude Code skills for reviewing, watching and landing pull requests, p
 
 | Skill | What it does | Needs |
 |---|---|---|
-| `roundtable` | Fallback review when the automatic Claude review on GitHub cannot run (out of credits, API down): four reviewers (Mat, Poteto, Addy, and the Stranger on Fable 5.2), posted as one GitHub review | `gh`, `git` |
-| `stranger` | Adversarial review of a PR by a separate Claude agent on Fable 5.2, posted as one GitHub review | `gh`, `git`, the `Agent` tool with Fable |
-| `vigil` | Watches a PR until it merges and answers every review comment: fix with one commit each, or decline with evidence | `gh`, `jq`, `git` |
-| `merge-train` | Orders, rebases, tests and merges open PRs, then cleans up | `gh`, `git` |
+| `roundtable` | Full review, for projects whose rules ask for it or when a PR's automatic review did not run: four reviewers (Mat, Poteto, Addy, and the Stranger on Fable 5.2), posted as one GitHub review | `gh`, `git` |
+| `stranger` | Default local review: adversarial, by a separate Claude agent on Fable 5.2, posted as one GitHub review | `gh`, `git`, the `Agent` tool with Fable |
+| `vigil` | Watches a PR until it merges and answers every review comment: fix with one commit each, or decline with evidence. `scripts/reply` adds its marker to every answer | `gh`, `jq`, `git` |
+| `merge-train` | Orders, rebases, tests and merges open PRs (merge commits by default), then cleans up | `gh`, `git` |
 | `pr-format` | PR body template (Summary, Evidence, Merge Danger) for repos without their own | none |
 | `scan-untrusted` | Static triage of a package, repo, archive or folder before you install or open it; ships its CLI in `bin/`; `--large-media` and `--work-dir <dir>` for archives of big media; tests in `skills/scan-untrusted/tests/run.sh` | `git`, `rg`, `bsdtar`, `file`, `jq`; `bwrap` optional |
 

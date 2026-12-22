@@ -1,17 +1,17 @@
 ---
 name: stranger
-description: Adversarial review of a pull request by a separate Claude agent on Fable 5.2, posted as one GitHub review. The Claude review runs on GitHub; this is the second, local review. Use when asked for the Stranger, an adversarial review, or the local review of a PR before vigil.
+description: Adversarial review of a pull request by a separate Claude agent on Fable 5.2, posted as one GitHub review. The default local review of a PR, before vigil, where the project's rules do not ask for a roundtable. Use when asked for the Stranger, an adversarial review, or the local review of a PR.
 ---
 
 # Stranger
 
-One adversarial review of one pull request, by an agent on Fable 5.2 that has not seen the session's reasoning. The Claude review of the PR is automatic, on GitHub; when the PR says it did not run (out of credits, API down), the fallback is `roundtable`, which already seats a Stranger on Fable: do not run this skill on top of it.
+One adversarial review of one pull request, by an agent on Fable 5.2 that has not seen the session's reasoning. It is the default local review. Where the project's rules (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/WORKING.md`) ask for a `roundtable`, or the PR says its automatic review did not run, run `roundtable` instead: it already seats a Stranger on Fable, so do not run this skill on top of it.
 
 Nothing here edits code, pushes, approves or requests changes. The deliverable is the comments on the PR.
 
 ## Where it runs
 
-Anywhere the `Agent` tool takes `model: "fable"`. On Walter's machine this is the minimum review for every PR an agent opens there. Where that model is not available, do not substitute another one: say in the report, and in one line on the PR, `Stranger not run: Fable is not available here`.
+Anywhere the `Agent` tool takes `model: "fable"`. On Walter's machine this is the minimum review for every PR an agent opens there, unless a roundtable ran. Where that model is not available, do not substitute another one: say in the report, and in one line on the PR, `Stranger not run: Fable is not available here`.
 
 ## Arguments
 

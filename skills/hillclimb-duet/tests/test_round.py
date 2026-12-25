@@ -119,5 +119,27 @@ class RoundTest(unittest.TestCase):
         self.later_round(2, "closed", "open")
 
 
+    def test_blind_folder_is_away_from_the_answer(self):
+        self.first_round()
+        built = self.build_later(2)
+        blind = self.blind_folder(built)
+        self.assertNotIn(self.root.resolve(), blind.resolve().parents)
+        self.assertEqual({path.name for path in blind.iterdir()}, {"rubric.md", "anchors", "X", "Y"})
+        self.assertEqual([path.name for path in blind.parent.iterdir()], ["blind"])
+        self.answer(2, built, ["closed", "open"])
+        self.refused("reveal", 2)
+        self.ok("check", 2)
+        self.assertFalse(blind.parent.exists())
+        self.ok("reveal", 2)
+        self.ok("check", 2)
+
+    def test_a_touched_blind_folder_spoils_the_round(self):
+        self.first_round()
+        built = self.build_later(2)
+        self.answer(2, built, ["closed", "open"])
+        (self.blind_folder(built) / "extra.md").write_text("x")
+        self.assertIn("extra.md: the round is spoiled", self.refused("check", 2))
+
+
 if __name__ == "__main__":
     unittest.main()

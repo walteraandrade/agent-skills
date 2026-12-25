@@ -23,7 +23,7 @@ If the critic is the same model as you, say so in the question: it shares your t
 
 ## Outside CLIs
 
-Write the filled prompt to a file outside the round folder. Run from inside the round folder (`r<n>/first`, `memory` or `blind`), with a time limit, in the background when it may be slow. Two critics of one round run at the same time.
+Write the filled prompt to a file outside the round folder. Run from inside the round folder (the path `build` printed), with a time limit, in the background when it may be slow. Two critics of one round run at the same time.
 
 ```bash
 # codex
@@ -37,6 +37,7 @@ opencode run -m <provider/model> "$(cat prompt.txt)" < /dev/null
 Correct a verdict in the same conversation: `codex exec resume <thread_id>` (first line of `run.jsonl`), `agy -r <conversation_id>`, `opencode run -s <session>`.
 
 - **The flag is the proof of the model.** These models often report a wrong or vague name in the verdict, so `check` does not compare it. Keep the run's output, and read it for a notice that another model answered.
+- **They can read outside their folder.** The blind folder lies far from the key, but no lock keeps a critic from searching the disk. Read the run's output of a blind critic: if it opened anything outside its folder, the round is lost.
 - **They may edit files unasked.** `build` seals each folder, and `check` calls the round spoiled if anything but `verdict.json` changed.
 - **A call that hangs** may be waiting for the user's approval in a network proxy. Tell the user and wait. Never go around it.
 - **Never pass a flag that skips every permission.** If a CLI cannot write `verdict.json` without one, ask for the JSON as its answer and save it yourself, unchanged.

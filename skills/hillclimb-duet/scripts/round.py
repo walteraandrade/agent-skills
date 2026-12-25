@@ -8,6 +8,7 @@ import re
 import secrets
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 MAX_DEFECTS = 17
@@ -87,10 +88,18 @@ def seal(item, number, *folders):
     save(item / "keys" / f"r{number}.files.json", {folder.name: hashes(folder) for folder in folders})
 
 
+def folder_of(item, number, name):
+    """The blind folder stays outside the item until 'check' accepts the round."""
+    home = item / f"r{number}" / name
+    if name == "blind" and not home.is_dir():
+        return Path(load(item / "keys" / f"r{number}.json")["blind"])
+    return home
+
+
 def seal_errors(item, number):
     errors = []
     for name, before in load(item / "keys" / f"r{number}.files.json").items():
-        now = hashes(item / f"r{number}" / name)
+        now = hashes(folder_of(item, number, name))
         now.pop("verdict.json", None)
         touched = sorted(key for key in set(before) | set(now) if before.get(key) != now.get(key))
         if touched:
@@ -151,12 +160,14 @@ def build(args):
     last_dir = item / f"r{number - 1}"
     last = last_dir / ("first" if number == 2 else "memory") / "verdict.json"
     load(last)
-    memory, blind = draft / "memory", draft / "blind"
+    memory = draft / "memory"
     copy_shared(item, memory)
     shutil.copyfile(item / "list.json", memory / "list.json")
     shutil.copyfile(last, memory / "last-verdict.json")
     copy_version(item, args.previous, memory / "previous")
     copy_version(item, args.current, memory / "current")
+    # Away from the key, the versions and the memory folder: nothing beside it gives the answer.
+    blind = Path(tempfile.mkdtemp(prefix="duet-")) / "blind"
     copy_shared(item, blind)
     new_letter = secrets.choice("XY")
     old_letter = "Y" if new_letter == "X" else "X"
@@ -165,9 +176,9 @@ def build(args):
     same_dates(blind)
     seal(item, number, memory, blind)
     save(item / "keys" / f"r{number}.json",
-         {"new": new_letter, "previous": args.previous, "current": args.current})
+         {"new": new_letter, "previous": args.previous, "current": args.current, "blind": str(blind)})
     draft.rename(round_dir)
-    print(f"built {(round_dir / 'memory').resolve()}\nbuilt {(round_dir / 'blind').resolve()}\nThe key is hidden until 'reveal'.")
+    print(f"built {(round_dir / 'memory').resolve()}\nbuilt {blind}\nThe key is hidden until 'reveal'.")
 
 
 def defect_errors(defects, names):
@@ -217,7 +228,8 @@ def check(args):
         save(item / "list.json", {"defects": defects, "preserve": verdict["preserve"]})
         print(f"OK: list closed with {len(defects)} defects")
         return
-    verdict, blind = (load(round_dir / name / "verdict.json") for name in ("memory", "blind"))
+    blind_dir = folder_of(item, number, "blind")
+    verdict, blind = (load(folder / "verdict.json") for folder in (round_dir / "memory", blind_dir))
     # The copy the critic saw, so that running check twice does not count new defects twice.
     seen = load(round_dir / "memory" / "list.json")
     aspect_of = {entry["id"]: entry["aspect"] for entry in seen["defects"]}
@@ -246,6 +258,9 @@ def check(args):
     if len(load(item / "list.json")["defects"]) > len(seen["defects"] + new):
         die("this round was already checked and the maker added defects after it")
     save(item / "list.json", {**seen, "defects": seen["defects"] + new})
+    if blind_dir != round_dir / "blind":
+        shutil.move(blind_dir, round_dir / "blind")
+        blind_dir.parent.rmdir()
     counts = {name: list(status.values()).count(name) for name in ("closed", "partial", "open")}
     print("OK: " + ", ".join(f"{value} {name}" for name, value in counts.items())
           + f", {len(new)} new, {len(verdict.get('regressions', []))} regressions")
@@ -266,7 +281,7 @@ def add(args):
 def reveal(args):
     blind = args.item / f"r{args.round}" / "blind" / "verdict.json"
     if not blind.exists():
-        die("the blind verdict does not exist yet")
+        die("the blind verdict does not exist yet, or 'check' has not accepted the round")
     verdict, key = load(blind), load(args.item / "keys" / f"r{args.round}.json")
     result = {"tie": "tie", key["new"]: "the new version won"}.get(verdict["better"], "THE NEW VERSION LOST")
     print(f"new = {key['new']} ({key['current']}), previous = {key['previous']}: {result} (sure: {verdict.get('sure')})")

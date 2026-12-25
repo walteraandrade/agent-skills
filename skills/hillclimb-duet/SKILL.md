@@ -13,7 +13,7 @@ You are the maker. The model the user picks is the critic. `scripts/round.py` (`
 
 ## First: ask which model is the critic
 
-**Ask on every run**, with `AskUserQuestion`, before any other step. A model chosen in an earlier run, or named in this request, is only the first option of the question. There is no default. With nobody to ask (you are a subagent or a scheduled run), stop and hand the question back.
+**Ask on every run**, with `AskUserQuestion`, before any other step. Only the text-only test of which models answer comes first. A model chosen in an earlier run, or named in this request, is only the first option of the question. There is no default. With nobody to ask (you are a subagent or a scheduled run), stop and hand the question back.
 
 [critics.md](critics.md) says how to find the models that work on this machine now. Offer up to four, from different makers, and let "Other" take any other name. Each option says who makes it, what it costs (plan, paid by use, free) and, for a model outside Claude, that the pictures are sent to that company. In the same call, ask who takes the blind role: the same model, or a second one, whose different taste makes the check more independent.
 

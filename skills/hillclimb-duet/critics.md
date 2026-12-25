@@ -13,7 +13,7 @@ Lists lie: a listed model may be out of quota or closed to this account. Before 
 | GPT, through `codex` | `codex debug models`, and `model` in `~/.codex/config.toml` | `cli` |
 | Many makers, through `opencode` | `opencode models` (`openrouter/...` is paid by use) | `cli` |
 
-Any other CLI serves if it runs one prompt without a person, opens pictures and writes files. For a model whose picture support you do not know, make the test prompt "say what is in this picture" with one anchor.
+Any other CLI serves if it runs one prompt without a person, opens pictures and writes files. **The test prompt is text only.** No picture of the user's leaves this machine before the user has picked the model. If you do not know whether a model opens pictures, say so in its option; once it is picked, test it with a plain shape you draw yourself.
 
 If the critic is the same model as you, say so in the question: it shares your taste and forgives the same things.
 

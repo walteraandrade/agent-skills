@@ -23,16 +23,20 @@ If the critic is the same model as you, say so in the question: it shares your t
 
 ## Outside CLIs
 
-Write the filled prompt to a file outside the round folder. Run from inside the round folder (the path `build` printed), with a time limit, in the background when it may be slow. Two critics of one round run at the same time.
+Keep the filled prompt and the run's output outside the round folder, by absolute path: any extra file in there spoils the round. The critic works inside the round folder (the path `build` printed). Run it with a time limit, in the background when it may be slow. Two critics of one round run at the same time.
 
 ```bash
+round=<path that build printed>
+out=<absolute path of a folder outside it>   # holds prompt.txt
 # codex
-codex exec -m <model> -s workspace-write --skip-git-repo-check --json -C <round folder> - < prompt.txt > run.jsonl
+codex exec -m <model> -s workspace-write --skip-git-repo-check --json -C "$round" - < "$out/prompt.txt" > "$out/run.jsonl"
 # agy: always the print timeout, always stdin closed
-agy -p "$(cat prompt.txt)" --model <model> --output-format json --print-timeout 600s < /dev/null > run.json
+(cd "$round" && agy -p "$(cat "$out/prompt.txt")" --model <model> --output-format json --print-timeout 600s < /dev/null > "$out/run.json")
 # opencode
-opencode run -m <provider/model> "$(cat prompt.txt)" < /dev/null
+(cd "$round" && opencode run -m <provider/model> "$(cat "$out/prompt.txt")" < /dev/null > "$out/run.txt")
 ```
+
+Only the `codex` route has run whole rounds. `agy` and `opencode` have never finished one: look closely at their first round, and correct this line once one works.
 
 Correct a verdict in the same conversation: `codex exec resume <thread_id>` (first line of `run.jsonl`), `agy -r <conversation_id>`, `opencode run -s <session>`.
 

@@ -141,5 +141,19 @@ class RoundTest(unittest.TestCase):
         self.assertIn("extra.md: the round is spoiled", self.refused("check", 2))
 
 
+    def test_x_is_always_created_first(self):
+        self.first_round()
+        self.own(2)
+        for new in "XY":
+            made = []
+            copy = duet.copy_version
+            with mock.patch.object(duet.secrets, "choice", return_value=new), \
+                    mock.patch.object(duet, "copy_version", lambda i, v, to: (made.append(to.name), copy(i, v, to))):
+                built = self.ok("build", 2, "--previous", "v0", "--current", "v1")
+            self.assertEqual(made[-2:], ["X", "Y"])
+            self.assertEqual((self.blind_folder(built) / new / "front.png").read_text(), "v1")
+            duet.shutil.rmtree(self.item / "r2")
+
+
 if __name__ == "__main__":
     unittest.main()

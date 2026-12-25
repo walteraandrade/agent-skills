@@ -8,7 +8,7 @@ For every kind:
 - Same file names in every version (`front.png`, not `front-v2.png`): a name can give away the new one.
 - Include the size at which a person really sees the work. Add a closer view only if a person can get that close.
 - Keep the long side under about 1500 px. A larger picture may be shrunk when the critic reads it, and small detail is lost. Split it into the same tiles in every version.
-- No text, date, version or label inside the picture.
+- No text, date, version or label inside the picture, nor in its metadata, where a date gives away the new one. For PNG: `magick in.png -strip -define png:exclude-chunks=date,time out.png`.
 
 Before round 1, open every capture yourself. Nothing may hide the subject, and nothing around it may ask to be judged. Then run the command twice and compare the files (`magick compare -metric AE a.png b.png null:`): two captures of the same version must be identical, or the noise will be judged as change.
 

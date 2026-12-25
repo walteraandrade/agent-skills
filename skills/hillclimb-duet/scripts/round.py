@@ -170,9 +170,9 @@ def build(args):
     blind = Path(tempfile.mkdtemp(prefix="duet-")) / "blind"
     copy_shared(item, blind)
     new_letter = secrets.choice("XY")
-    old_letter = "Y" if new_letter == "X" else "X"
-    copy_version(item, args.current, blind / new_letter)
-    copy_version(item, args.previous, blind / old_letter)
+    # Always X first: the order of creation stays readable on disk, whatever the dates say.
+    for letter in "XY":
+        copy_version(item, args.current if letter == new_letter else args.previous, blind / letter)
     same_dates(blind)
     seal(item, number, memory, blind)
     save(item / "keys" / f"r{number}.json",

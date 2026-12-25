@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Tests for round.py, on fake pictures and fake verdicts. No model is called."""
+import contextlib
+import importlib.util
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "round.py"
+spec = importlib.util.spec_from_file_location("duet_round", SCRIPT)
+duet = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(duet)
+
+
+def defect(number):
+    return {"id": f"D{number}", "aspect": "A1", "where": "w", "wrong": "x", "fix": "f", "closed_when": "c"}
+
+
+class RoundTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / "work"
+        self.item = self.root / "item"
+        temp = Path(folder.name) / "temp"
+        temp.mkdir()
+        patch = mock.patch.object(tempfile, "tempdir", str(temp))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.ok("init", "--critic", "fable", "--via", "agent")
+        (self.root / "rubric.md").write_text("## A1 Shape\n")
+        self.anchor("weak", "weak")
+        self.anchor("strong", "strong")
+        for number in range(9):
+            self.version(f"v{number}")
+
+    def run_script(self, command, *args):
+        out = io.StringIO()
+        code = 0
+        with mock.patch.object(sys, "argv", ["round.py", command, str(self.item), *map(str, args)]):
+            with contextlib.redirect_stdout(out):
+                try:
+                    duet.main()
+                except SystemExit as stop:
+                    code = stop.code
+        return code, out.getvalue()
+
+    def ok(self, *args):
+        code, out = self.run_script(*args)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def refused(self, *args):
+        code, out = self.run_script(*args)
+        self.assertEqual(code, 1, out)
+        return out
+
+    def anchor(self, name, text):
+        (self.root / "anchors" / f"{name}.png").write_text(text)
+
+    def version(self, name):
+        folder = self.item / "versions" / name
+        folder.mkdir()
+        (folder / "front.png").write_text(name)
+
+    def own(self, number, count=2):
+        conditions = {f"D{i}": {"met": True, "evidence": "e"} for i in range(1, count + 1)}
+        duet.save(self.item / "own" / f"r{number}.json", {"scores": {"A1": 5}, "conditions": conditions})
+
+    def first_round(self):
+        self.own(1)
+        self.ok("build", 1, "--current", "v0")
+        duet.save(self.item / "r1" / "first" / "verdict.json",
+                  {"model": "claude-fable", "scores": {"A1": 4}, "defects": [defect(1), defect(2)], "preserve": ["p"]})
+        self.ok("check", 1)
+
+    def build_later(self, number):
+        self.own(number)
+        return self.ok("build", number, "--previous", f"v{number - 2}", "--current", f"v{number - 1}")
+
+    def blind_folder(self, built):
+        """The blind folder is the last path that build prints."""
+        return Path([line for line in built.splitlines() if line.startswith("built ")][-1][len("built "):])
+
+    def answer(self, number, built, statuses):
+        score = 10 if set(statuses) == {"closed"} else 6
+        duet.save(self.item / f"r{number}" / "memory" / "verdict.json",
+                  {"model": "claude-fable", "scores": {"A1": score},
+                   "items": [{"id": f"D{i}", "status": status} for i, status in enumerate(statuses, 1)]})
+        duet.save(self.blind_folder(built) / "verdict.json",
+                  {"model": "claude-fable", "scores": {"X": {"A1": 5}, "Y": {"A1": 6}}, "better": "Y", "sure": "low"})
+
+    def later_round(self, number, *statuses):
+        built = self.build_later(number)
+        self.answer(number, built, statuses)
+        return self.ok("check", number)
+
+    def test_two_rounds_from_list_to_table(self):
+        self.first_round()
+        self.assertIn("2 closed", self.later_round(2, "closed", "closed"))
+        self.assertIn("won" if json.loads((self.item / "keys" / "r2.json").read_text())["new"] == "Y" else "LOST",
+                      self.ok("reveal", 2))
+        self.assertIn("R2: 2 of 2 closed", self.ok("table"))
+
+
+    def test_a_failed_build_can_run_again(self):
+        (self.root / "anchors" / "weak.png").unlink()
+        self.own(1)
+        self.assertIn("two anchors", self.refused("build", 1, "--current", "v0"))
+        self.anchor("weak", "weak")
+        self.first_round()
+        self.own(2)
+        self.assertIn("v99 is missing", self.refused("build", 2, "--previous", "v0", "--current", "v99"))
+        self.assertIn("v98 is missing", self.refused("build", 2, "--previous", "v98", "--current", "v99"))
+        self.later_round(2, "closed", "open")
+
+
+if __name__ == "__main__":
+    unittest.main()

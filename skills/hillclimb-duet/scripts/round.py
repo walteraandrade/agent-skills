@@ -54,11 +54,15 @@ def files_of(folder):
     return {str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file()}
 
 
-def copy_version(item, version, target):
+def version_dir(item, version):
     source = item / "versions" / version
     if not source.is_dir() or not files_of(source):
         die(f"{source} is missing or empty")
-    shutil.copytree(source, target, copy_function=shutil.copyfile)
+    return source
+
+
+def copy_version(item, version, target):
+    shutil.copytree(version_dir(item, version), target, copy_function=shutil.copyfile)
 
 
 def copy_shared(item, target):
@@ -122,10 +126,14 @@ def build(args):
     first = item / "r1" / "first" / "rubric.md"
     if number > 1 and first.exists() and first.read_text() != rubric:
         die("rubric.md changed after round 1; it is frozen")
+    # Built aside and renamed at the end, so a build that stops halfway can simply run again.
+    draft = item / ".building"
+    shutil.rmtree(draft, ignore_errors=True)
     if number == 1:
-        copy_shared(item, round_dir / "first")
-        copy_version(item, args.current, round_dir / "first" / "current")
-        seal(item, number, round_dir / "first")
+        copy_shared(item, draft / "first")
+        copy_version(item, args.current, draft / "first" / "current")
+        seal(item, number, draft / "first")
+        draft.rename(round_dir)
         print(f"built {(round_dir / 'first').resolve()}")
         return
     if not args.previous:
@@ -137,13 +145,13 @@ def build(args):
     unmet = sorted(key for key, value in conditions.items() if not value.get("met"))
     if unmet:
         print(f"WARNING: you marked these as unmet: {', '.join(unmet)}")
-    before, now = (item / "versions" / name for name in (args.previous, args.current))
+    before, now = (version_dir(item, name) for name in (args.previous, args.current))
     if files_of(before) != files_of(now):
         die(f"{args.previous} and {args.current} have different file names")
     last_dir = item / f"r{number - 1}"
     last = last_dir / ("first" if number == 2 else "memory") / "verdict.json"
     load(last)
-    memory, blind = round_dir / "memory", round_dir / "blind"
+    memory, blind = draft / "memory", draft / "blind"
     copy_shared(item, memory)
     shutil.copyfile(item / "list.json", memory / "list.json")
     shutil.copyfile(last, memory / "last-verdict.json")
@@ -158,7 +166,8 @@ def build(args):
     seal(item, number, memory, blind)
     save(item / "keys" / f"r{number}.json",
          {"new": new_letter, "previous": args.previous, "current": args.current})
-    print(f"built {memory.resolve()}\nbuilt {blind.resolve()}\nThe key is hidden until 'reveal'.")
+    draft.rename(round_dir)
+    print(f"built {(round_dir / 'memory').resolve()}\nbuilt {(round_dir / 'blind').resolve()}\nThe key is hidden until 'reveal'.")
 
 
 def defect_errors(defects, names):

@@ -73,7 +73,7 @@ Done when every condition is met with evidence. A round costs two calls: send on
 
 1. `python3 $R build <item> <n> --previous v<a> --current v<b>`. It draws X and Y, hides the key, and prints two folders. The blind one is a temporary folder outside the project, so that no key and no version lies beside it; `check` brings it back to `r<n>/blind`.
 2. Fill [prompts/with-memory.md](prompts/with-memory.md) and [prompts/blind.md](prompts/blind.md). Send both in one message, so they run in parallel. Neither prompt mentions the other critic.
-3. When both have answered: `python3 $R check <item> <n>`, then `python3 $R reveal <item> <n>`. The key opens only after `check` accepts the round.
+3. When both have answered: `python3 $R check <item> <n>`, then `python3 $R reveal <item> <n>`. `check` prints `STALLED` or `CAP` when a limit is reached: stop there (`CAP` does not bind when the user gave a goal). The key opens only after `check` accepts the round.
 
 **The blind critic answers one question: is the new version better than the last?** Its grades run low (rarely above 7) and are never the target. If the new version lost, find out why before any other change: read the aspects it lost, look at both captures, and write the cause in the chat. Then fix the cause, or go back to the version that won and continue from there.
 

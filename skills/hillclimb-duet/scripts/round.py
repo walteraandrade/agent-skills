@@ -216,6 +216,21 @@ def model_errors(verdict, name, critic, via):
     return []
 
 
+def closed_in(item, number):
+    if number == 1:
+        return set()
+    verdict = load(item / f"r{number}" / "memory" / "verdict.json")
+    return {entry["id"] for entry in verdict["items"] if entry["status"] == "closed"}
+
+
+def print_limits(item, number):
+    closed = [closed_in(item, past) for past in range(max(1, number - 2), number + 1)]
+    if len(closed) == 3 and not closed[1] - closed[0] and not closed[2] - closed[1]:
+        print("STALLED: no item closed in the last 2 rounds. Stop and ask the user.")
+    if number >= 4:
+        print("CAP: 4 rounds used. Stop and ask, unless the work is ready or the user gave an explicit goal.")
+
+
 def check(args):
     item, number = args.item, args.round
     names = aspects(item)
@@ -272,11 +287,13 @@ def check(args):
     counts = {name: list(status.values()).count(name) for name in ("closed", "partial", "open")}
     print("OK: " + ", ".join(f"{value} {name}" for name, value in counts.items())
           + f", {len(new)} new, {len(verdict.get('regressions', []))} regressions")
+    print_limits(item, number)
 
 
 def add(args):
     path = args.item / "list.json"
     current, extra = load(path), load(args.file)
+    extra = extra.get("defects", []) if isinstance(extra, dict) else extra
     if current.get("maker_added"):
         die("the maker already added defects to this item; that happens once")
     errors = defect_errors(current["defects"] + extra, aspects(args.item))
@@ -299,7 +316,7 @@ def table(args):
     item = args.item
     names = aspects(item)
     chosen = load(item / "critic.json")
-    columns, closed_by_round, notes = [], [], []
+    columns, notes = [], []
     number = 1
     while (item / f"r{number}").is_dir():
         folder = item / f"r{number}"
@@ -310,7 +327,6 @@ def table(args):
         columns.append((f"R{number} own", load(item / "own" / f"r{number}.json")["scores"]))
         columns.append((f"R{number} {chosen['critic']}", verdict["scores"]))
         closed = {entry["id"] for entry in verdict.get("items", []) if entry["status"] == "closed"}
-        closed_by_round.append(closed)
         if number > 1:
             total = len(verdict["items"]) + len(verdict.get("new_defects", []))
             notes.append(f"R{number}: {len(closed)} of {total} closed")
@@ -326,11 +342,6 @@ def table(args):
     for key, name in names.items():
         print(f"| {name} | " + " | ".join(str(scores[key]) for _, scores in columns) + " |")
     print("\n" + "\n".join(notes))
-    gained = [bool(now - before) for before, now in zip(closed_by_round, closed_by_round[1:])]
-    if len(gained) >= 2 and not any(gained[-2:]):
-        print("STALLED: no item closed in the last 2 rounds. Stop and ask the user.")
-    if number - 1 >= 4:
-        print("CAP: 4 rounds used. Stop and ask, unless the user gave an explicit goal.")
 
 
 def main():
@@ -343,7 +354,7 @@ def main():
         if function in (build, check, reveal):
             command.add_argument("round", type=int)
         if function is add:
-            command.add_argument("file", type=Path, help="JSON array of defects, same fields as list.json")
+            command.add_argument("file", type=Path, help="defects in the shape of list.json, or a bare JSON array of them")
         if function is init:
             command.add_argument("--critic", required=True, help="the model the user chose")
             command.add_argument("--via", required=True, choices=("agent", "cli"))

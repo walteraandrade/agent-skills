@@ -171,5 +171,28 @@ class RoundTest(unittest.TestCase):
         self.ok(*build)
 
 
+    def test_check_says_when_to_stop(self):
+        self.first_round()
+        self.assertNotIn("STALLED", self.later_round(2, "open", "open"))
+        self.assertIn("STALLED", self.later_round(3, "partial", "open"))
+        fourth = self.later_round(4, "closed", "open")
+        self.assertNotIn("STALLED", fourth)
+        self.assertIn("CAP", fourth)
+
+    def test_add_takes_the_shape_of_the_list_once(self):
+        self.first_round()
+        extra = self.root / "extra.json"
+        duet.save(extra, {"defects": [defect(3)]})
+        self.assertIn("the list has 3", self.ok("add", extra))
+        duet.save(extra, [defect(4)])
+        self.assertIn("happens once", self.refused("add", extra))
+
+    def test_add_takes_a_bare_array(self):
+        self.first_round()
+        extra = self.root / "extra.json"
+        duet.save(extra, [defect(3)])
+        self.assertIn("the list has 3", self.ok("add", extra))
+
+
 if __name__ == "__main__":
     unittest.main()

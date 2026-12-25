@@ -24,7 +24,7 @@ One answer covers every item of this run. The critic of an item never changes ha
 Round 1 is one critic call. Each later round is two. A call over 8 to 16 pictures used about 90 to 110 thousand tokens on Fable 5.2; other models were not measured.
 
 - **Cap: 4 rounds per item**, round 1 included. At the cap, stop and ask.
-- **An explicit goal from the user replaces the cap**: "until it gets a 9" runs as many rounds as that takes, and 9 is then the target in place of 10.
+- **An explicit goal from the user replaces the cap**: "until it gets a 9" runs as many rounds as that takes, and stops at the first round where both the critic with memory and you give 9 or more on every aspect, even with items still open. Say in the first line that there is no cap.
 - **Stalled: 2 rounds in a row in which no item closes.** Stop and ask, goal or no goal. Show each stuck item, what you tried, and why it stays.
 - **Critic missing**: a call that fails, or a verdict by another model than the chosen one, ends the run. Tell the user and ask again which model to use. Never swap it yourself.
 
@@ -79,8 +79,9 @@ Done when every condition is met with evidence. A round costs two calls: send on
 
 Go back to step 3 until one of these is true:
 
-- **Ready**: every item closed, and both you and the critic with memory give 10 (or the user's target) on every aspect.
-- **List closed, but you grade lower.** Expect this: the critic's 10 means "the list is done", and yours is the grade that still sees the rest. Write the defects behind your lower grades, with help from what the blind critic said against the new version, in the shape of `list.json`, and run `python3 $R add <item> <file>`. This works **once per item**, so the list cannot grow forever. Then go back to step 3.
+- **Ready**: every item closed, and both you and the critic with memory give 10 on every aspect.
+- **Target reached**, when the user gave one: both grades are at or above it on every aspect. Open items may remain; name them in the report.
+- **List closed, but you grade lower** than 10, or than the target. Expect this: the critic's 10 means "the list is done", and yours is the grade that still sees the rest. Write the defects behind your lower grades, with help from what the blind critic said against the new version, in the shape of `list.json`, and run `python3 $R add <item> <file>`. This works **once per item**, so the list cannot grow forever. Then go back to step 3.
 - **Cap** or **stalled**: stop and ask.
 
 ## 5. Report

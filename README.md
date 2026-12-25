@@ -1,6 +1,6 @@
 # agent-skills
 
-Personal Claude Code skills for reviewing, watching and landing pull requests, packaged so that cloud sessions (claude.ai/code) can load them as well as a local Claude Code.
+Personal Claude Code skills, mostly for reviewing, watching and landing pull requests, packaged so that cloud sessions (claude.ai/code) can load them as well as a local Claude Code.
 
 | Skill | What it does | Needs |
 |---|---|---|
@@ -10,6 +10,7 @@ Personal Claude Code skills for reviewing, watching and landing pull requests, p
 | `merge-train` | Orders, rebases, tests and merges open PRs (merge commits by default), then cleans up | `gh`, `git` |
 | `pr-format` | PR body template (Summary, Evidence, Merge Danger) for repos without their own | none |
 | `scan-untrusted` | Static triage of a package, repo, archive or folder before you install or open it; ships its CLI in `bin/`; `--large-media` and `--work-dir <dir>` for archives of big media; tests in `skills/scan-untrusted/tests/run.sh` | `git`, `rg`, `bsdtar`, `file`, `jq`; `bwrap` optional |
+| `hillclimb-duet` | Improves one image, 3D model or screen in rounds, with another AI model as the critic, until a closed list of defects is empty; always asks which model | `python3`; a Claude model through the `Agent` tool, or a CLI such as `codex`, `agy` or `opencode` |
 
 ## Install in cloud sessions
 

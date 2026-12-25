@@ -80,8 +80,12 @@ def same_dates(folder):
         os.utime(path, (0, 0))
 
 
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def hashes(folder):
-    return {name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in sorted(files_of(folder))}
+    return {name: digest(folder / name) for name in sorted(files_of(folder))}
 
 
 def seal(item, number, *folders):
@@ -131,10 +135,14 @@ def build(args):
     round_dir = item / f"r{number}"
     if round_dir.exists():
         die(f"{round_dir} already exists; a round is built once")
-    rubric = (item.parent / "rubric.md").read_text()
-    first = item / "r1" / "first" / "rubric.md"
-    if number > 1 and first.exists() and first.read_text() != rubric:
-        die("rubric.md changed after round 1; it is frozen")
+    if number > 1:
+        frozen = {name: value for name, value in load(item / "keys" / "r1.files.json")["first"].items()
+                  if not name.startswith("current" + os.sep)}
+        now = {os.path.join("anchors", name): value for name, value in hashes(item.parent / "anchors").items()}
+        now["rubric.md"] = digest(item.parent / "rubric.md")
+        changed = sorted(name for name in set(frozen) | set(now) if frozen.get(name) != now.get(name))
+        if changed:
+            die(f"{', '.join(changed)} changed after round 1; the rubric and its anchors are frozen")
     # Built aside and renamed at the end, so a build that stops halfway can simply run again.
     draft = item / ".building"
     shutil.rmtree(draft, ignore_errors=True)

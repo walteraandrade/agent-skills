@@ -38,7 +38,7 @@ python3 $R init .hillclimb-duet/<item> --critic <model> --via <agent|cli> [--bli
 # inside a git repo, add .hillclimb-duet/ to .git/info/exclude
 ```
 
-**Rubric.** Write `.hillclimb-duet/rubric.md` yourself, from [rubric-template.md](rubric-template.md). Look first for what the user has already said about this work: grades, complaints, references, rules in the project's docs. Their recorded taste outranks yours. Then show the rubric in the chat and go on without waiting. It is shared by every item and **frozen** once round 1 is sent: a change means every item starts again.
+**Rubric.** Write `.hillclimb-duet/rubric.md` yourself, from [rubric-template.md](rubric-template.md). Look first for what the user has already said about this work: grades, complaints, references, rules in the project's docs. Their recorded taste outranks yours. Then show the rubric in the chat and go on without waiting. It is shared by every item and **frozen**, anchors included, once round 1 is sent: a change means every item starts again.
 
 **Capture.** Save the work as it is now in `<item>/versions/v0/`, following [capture.md](capture.md). Write the command you used in `<item>/capture.md`, since every later version has to be captured by that same command.
 

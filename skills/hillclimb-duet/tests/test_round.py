@@ -155,5 +155,21 @@ class RoundTest(unittest.TestCase):
             duet.shutil.rmtree(self.item / "r2")
 
 
+    def test_rubric_and_anchors_are_frozen(self):
+        self.first_round()
+        self.own(2)
+        build = ("build", 2, "--previous", "v0", "--current", "v1")
+        self.anchor("weak", "softer")
+        self.assertIn("anchors/weak.png changed", self.refused(*build))
+        self.anchor("weak", "weak")
+        self.anchor("third", "third")
+        self.assertIn("anchors/third.png changed", self.refused(*build))
+        (self.root / "anchors" / "third.png").unlink()
+        (self.root / "rubric.md").write_text("## A1 Shape\nsofter\n")
+        self.assertIn("rubric.md changed", self.refused(*build))
+        (self.root / "rubric.md").write_text("## A1 Shape\n")
+        self.ok(*build)
+
+
 if __name__ == "__main__":
     unittest.main()
